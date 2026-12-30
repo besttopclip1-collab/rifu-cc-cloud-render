@@ -1,0 +1,70 @@
+name: Rifu V7 MAX 3D CC Cloud Render
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  grade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        idx: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+      - name: Download input from GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(python3 -c "import json; print(json.load(open('job_config.json'))['release_tag'])")
+          ASSET=$(python3 -c "import json; print(json.load(open('job_config.json'))['release_asset'])")
+          gh release download "$TAG" -p "$ASSET" -O input.mp4
+          ls -lh input.mp4
+      - name: Apply V7 MAX 3D Floating Glass CC (slice ${{ matrix.idx }})
+        run: python3 grade_slice_gha.py ${{ matrix.idx }}
+      - name: Upload graded slice
+        uses: actions/upload-artifact@v4
+        with:
+          name: slice-${{ matrix.idx }}
+          path: slice_out/
+          retention-days: 1
+
+  merge:
+    needs: grade
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          fi
+      - name: Download input for lossless audio track
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(python3 -c "import json; print(json.load(open('job_config.json'))['release_tag'])")
+          ASSET=$(python3 -c "import json; print(json.load(open('job_config.json'))['release_asset'])")
+          gh release download "$TAG" -p "$ASSET" -O input.mp4
+      - name: Download all graded slices
+        uses: actions/download-artifact@v4
+        with:
+          path: all_slices
+      - name: Merge & Organic YouTube V3 Re-Encode + 4-Layer Signature Clean
+        run: python3 merge_rifu_gha.py
+      - name: Upload Clean Master MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: rifu-master
+          path: master_out/
+          retention-days: 1
